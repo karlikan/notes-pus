@@ -1,0 +1,55 @@
+# Серверная часть «Заметки плюс»: signaling (wss) + coturn (STUN/TURN, TURN/TLS на 443).
+# Запуск: cp .env.example .env && nano .env && docker compose up -d --build
+services:
+  signaling:
+    build: .
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      PORT: "8443"
+      TLS_CERT: /certs/live/${TURN_HOST}/fullchain.pem
+      TLS_KEY: /certs/live/${TURN_HOST}/privkey.pem
+      TURN_SECRET: ${TURN_SECRET}
+      TURN_HOST: ${TURN_HOST}
+      DATA_DIR: /data
+    volumes:
+      - /etc/letsencrypt:/certs:ro
+      - signaling-data:/data
+    user: "0:0" # нужен доступ на чтение к сертификатам Let's Encrypt (права root:root, 0600 для ключа)
+
+  coturn:
+    image: coturn/coturn:latest
+    restart: unless-stopped
+    network_mode: host
+    user: "0:0" # нужен для порта 443 и чтения сертификатов; coturn сам понижает привилегии
+    volumes:
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+    command:
+      - "-n"
+      - "--listening-port=3478"
+      - "--tls-listening-port=443"
+      - "--fingerprint"
+      - "--use-auth-secret"
+      - "--static-auth-secret=${TURN_SECRET}"
+      - "--realm=${TURN_HOST}"
+      - "--cert=/etc/letsencrypt/live/${TURN_HOST}/fullchain.pem"
+      - "--pkey=/etc/letsencrypt/live/${TURN_HOST}/privkey.pem"
+      - "--min-port=49160"
+      - "--max-port=49200"
+      - "--no-multicast-peers"
+      - "--no-cli"
+      - "--no-tlsv1"
+      - "--no-tlsv1_1"
+      - "--total-quota=100"
+      - "--stale-nonce=600"
+      # Запрет ретрансляции во внутренние сети сервера (защита от использования TURN как прокси во внутреннюю сеть).
+      - "--denied-peer-ip=0.0.0.0-0.255.255.255"
+      - "--denied-peer-ip=10.0.0.0-10.255.255.255"
+      - "--denied-peer-ip=127.0.0.0-127.255.255.255"
+      - "--denied-peer-ip=169.254.0.0-169.254.255.255"
+      - "--denied-peer-ip=172.16.0.0-172.31.255.255"
+      - "--denied-peer-ip=192.168.0.0-192.168.255.255"
+      - "--no-software-attribute"
+
+volumes:
+  signaling-data:

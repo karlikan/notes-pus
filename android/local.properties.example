@@ -1,0 +1,2 @@
+# Не требуется для сборки через GitHub Actions.
+sdk.dir=/path/to/android/sdk
